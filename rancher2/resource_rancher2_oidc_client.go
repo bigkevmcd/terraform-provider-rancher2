@@ -15,7 +15,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
-const oidcSecretsNamespace = "cattle-oidc-client-secrets"
+const (
+	oidcSecretsNamespace = "cattle-oidc-client-secrets"
+	oidcProviderFeature  = "oidc-provider"
+)
 
 // These match the defaults in the OIDCClient CRD. They are applied here
 // because Rancher's API writes an explicit zero for an omitted value, which
@@ -103,6 +106,16 @@ func resourceRancher2OIDCClientCreate(d *schema.ResourceData, meta any) error {
 	client, err := meta.(managementClientGetter).ManagementClient()
 	if err != nil {
 		return fmt.Errorf("getting a client when creating OIDC Client: %w", err)
+	}
+
+	// The OIDCClient CRD is registered even when the feature is disabled, so
+	// the create would succeed but never be reconciled.
+	enabled, err := isFeatureEnabled(client.Feature, oidcProviderFeature)
+	if err != nil {
+		return fmt.Errorf("checking the %s feature when creating OIDC Client: %w", oidcProviderFeature, err)
+	}
+	if !enabled {
+		return fmt.Errorf("creating OIDCClient: the %s feature must be enabled in Rancher", oidcProviderFeature)
 	}
 
 	createdClient, err := client.OIDCClient.Create(oidcClient)

@@ -99,7 +99,10 @@ func TestResourceRancher2OIDCClientRead(t *testing.T) {
 func TestResourceRancher2OIDCClientCreate(t *testing.T) {
 	newGetter := func(ops managementClient.OIDCClientOperations) *fakeManagementClientGetter {
 		return &fakeManagementClientGetter{
-			client: &managementClient.Client{OIDCClient: ops},
+			client: &managementClient.Client{
+				OIDCClient: ops,
+				Feature:    &fakeFeatureOperations{feature: &managementClient.Feature{Value: new(true)}},
+			},
 			secrets: map[string]*corev1.Secret{
 				"local/cattle-oidc-client-secrets/my-client-id": {
 					Data: map[string][]byte{
@@ -120,6 +123,20 @@ func TestResourceRancher2OIDCClientCreate(t *testing.T) {
 			"refresh_token_expiration_seconds": 7200,
 		})
 	}
+
+	t.Run("fails without creating when oidc-provider feature is disabled", func(t *testing.T) {
+		ops := &fakeOIDCClientOperations{}
+		getter := newGetter(ops)
+		getter.client.Feature = &fakeFeatureOperations{feature: &managementClient.Feature{Value: new(false)}}
+
+		d := newResourceData()
+		err := resourceRancher2OIDCClientCreate(d, getter)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "oidc-provider")
+		assert.Nil(t, ops.createCalledWith)
+		assert.Empty(t, d.Id())
+	})
 
 	t.Run("sets ID and populates state on success", func(t *testing.T) {
 		created := &managementClient.OIDCClient{
